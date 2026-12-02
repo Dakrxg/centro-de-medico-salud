@@ -1,0 +1,192 @@
+{% extends 'base.html' %}
+
+{% block title %}Panel API REST - RedSalud Vital{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h2 class="mb-0">Consumo API RESTful (JSON)</h2>
+            <small class="text-muted">Integración Front End (fetch) + Django REST Framework</small>
+        </div>
+        <button id="btnRefrescar" class="btn btn-outline-primary">
+            <i class="bi bi-arrow-clockwise"></i> Recargar vía GET
+        </button>
+    </div>
+
+    <div id="alertaApi" class="alert d-none" role="alert"></div>
+
+    <!-- Formulario POST hacia la API -->
+    <div class="card shadow-sm mb-4">
+        <div class="card-header bg-dark text-white">
+            Nueva Prestación Médica (POST JSON)
+        </div>
+        <div class="card-body">
+            <form id="formCrearPrestacion" class="row g-3">
+                <div class="col-md-4">
+                    <label class="form-label">Especialidad</label>
+                    <select id="especialidad" class="form-select" required></select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Código</label>
+                    <input type="text" id="codigo" class="form-control" placeholder="Ej: CAR-105" required>
+                </div>
+                <div class="col-md-5">
+                    <label class="form-label">Nombre de la Prestación</label>
+                    <input type="text" id="nombre" class="form-control" placeholder="Ej: Electrocardiograma" required>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Arancel (CLP)</label>
+                    <input type="number" id="arancel" class="form-control" min="0" value="15000" required>
+                </div>
+                <div class="col-md-9">
+                    <label class="form-label">Descripción</label>
+                    <input type="text" id="descripcion" class="form-control" placeholder="Descripción breve" required>
+                </div>
+                <div class="col-12">
+                    <button type="submit" class="btn btn-success">
+                        <i class="bi bi-plus-circle"></i> Guardar en API (POST)
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Tabla poblada vía GET desde la API -->
+    <div class="card shadow-sm">
+        <div class="card-header bg-primary text-white">
+            Listado de Prestaciones (GET JSON)
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>ID</th>
+                        <th>Código</th>
+                        <th>Nombre</th>
+                        <th>Especialidad</th>
+                        <th>Arancel</th>
+                        <th>Estado</th>
+                        <th class="text-end">Acción (DELETE)</th>
+                    </tr>
+                </thead>
+                <tbody id="tablaPrestaciones"></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script>
+const URL_PRESTACIONES = "{% url 'catalogo:api_lista_prestaciones' %}";
+const URL_ESPECIALIDADES = "{% url 'catalogo:api_lista_especialidades' %}";
+
+function getCookie(name) {
+    let cookieValue = null;
+    if (document.cookie && document.cookie !== '') {
+        for (let cookie of document.cookie.split(';')) {
+            cookie = cookie.trim();
+            if (cookie.startsWith(name + '=')) {
+                cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                break;
+            }
+        }
+    }
+    return cookieValue;
+}
+
+function mostrarAlerta(mensaje, tipo = 'success') {
+    const alerta = document.getElementById('alertaApi');
+    alerta.className = `alert alert-${tipo}`;
+    alerta.textContent = mensaje;
+}
+
+async function cargarEspecialidades() {
+    const res = await fetch(URL_ESPECIALIDADES);
+    if (!res.ok) return;
+    const data = await res.json();
+    const select = document.getElementById('especialidad');
+    select.innerHTML = data.map(e => `<option value="${e.id}">${e.nombre}</option>`).join('');
+}
+
+async function cargarPrestaciones() {
+    const tbody = document.getElementById('tablaPrestaciones');
+    const res = await fetch(URL_PRESTACIONES);
+
+    if (!res.ok) {
+        tbody.innerHTML = `<tr><td colspan="7" class="text-center text-danger">Error ${res.status}: Acceso denegado o no autorizado (JWT requerido).</td></tr>`;
+        return;
+    }
+
+    const data = await res.json();
+    if (data.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="7" class="text-center">No hay prestaciones registradas.</td></tr>';
+        return;
+    }
+
+    tbody.innerHTML = data.map(p => `
+        <tr>
+            <td>${p.id}</td>
+            <td><span class="badge bg-secondary">${p.codigo}</span></td>
+            <td>${p.nombre}</td>
+            <td>${p.especialidad_nombre || p.especialidad}</td>
+            <td>$${Number(p.arancel).toLocaleString('es-CL')}</td>
+            <td>${p.estado}</td>
+            <td class="text-end">
+                <button class="btn btn-danger btn-sm" onclick="eliminarPrestacion(${p.id})">
+                    <i class="bi bi-trash"></i> Eliminar
+                </button>
+            </td>
+        </tr>
+    `).join('');
+}
+
+document.getElementById('formCrearPrestacion').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const payload = {
+        especialidad: parseInt(document.getElementById('especialidad').value),
+        codigo: document.getElementById('codigo').value,
+        nombre: document.getElementById('nombre').value,
+        arancel: parseInt(document.getElementById('arancel').value),
+        descripcion: document.getElementById('descripcion').value,
+    };
+
+    const res = await fetch(URL_PRESTACIONES, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-CSRFToken': getCookie('csrftoken')
+        },
+        body: JSON.stringify(payload)
+    });
+
+    if (res.status === 201) {
+        mostrarAlerta('Prestación creada correctamente vía POST (201 Created).', 'success');
+        e.target.reset();
+        cargarPrestaciones();
+    } else {
+        const err = await res.json();
+        mostrarAlerta('Error al crear: ' + JSON.stringify(err), 'danger');
+    }
+});
+
+async function eliminarPrestacion(id) {
+    const res = await fetch(`${URL_PRESTACIONES}${id}/`, {
+        method: 'DELETE',
+        headers: { 'X-CSRFToken': getCookie('csrftoken') }
+    });
+
+    if (res.status === 204) {
+        mostrarAlerta(`Prestación #${id} eliminada vía DELETE (204 No Content).`, 'warning');
+        cargarPrestaciones();
+    } else {
+        mostrarAlerta(`No se pudo eliminar (Código HTTP ${res.status}).`, 'danger');
+    }
+}
+
+document.getElementById('btnRefrescar').addEventListener('click', cargarPrestaciones);
+document.addEventListener('DOMContentLoaded', () => {
+    cargarEspecialidades();
+    cargarPrestaciones();
+});
+</script>
+{% endblock %}
