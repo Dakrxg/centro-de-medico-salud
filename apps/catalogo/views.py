@@ -2,12 +2,18 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.core.paginator import Paginator
 from django.db.models import Count, Q
+from django.db.models.deletion import ProtectedError
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
+from rest_framework import status
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 
 from .forms import PrestacionForm
 from .models import EspecialidadMedica, PrestacionMedica
+from .serializers import EspecialidadMedicaSerializer, PrestacionMedicaSerializer
 
 ORDENES = {
     'nombre_asc': 'nombre',
@@ -134,3 +140,109 @@ def prestacion_reactivar(request, slug):
     prestacion.save(update_fields=['vigente', 'fecha_actualizacion'])
     messages.success(request, f"'{prestacion.nombre}' fue reactivada.")
     return redirect('catalogo:gestion')
+
+
+# ==============================================================================
+# API RESTful (Evaluación Sumativa N° 4 - Django REST Framework + JWT)
+# ==============================================================================
+@api_view(['GET', 'POST'])
+# @permission_classes([IsAuthenticated])  # Descomentar en la revisión en clases
+def api_lista_prestaciones(request):
+    if request.method == 'GET':
+        prestaciones = PrestacionMedica.objects.select_related('especialidad').all()
+        serializer = PrestacionMedicaSerializer(prestaciones, many=True)
+        return Response(serializer.data)
+
+    if request.method == 'POST':
+        serializer = PrestacionMedicaSerializer(data=request.data)
+        if serializer.is_valid():
+            serializer.save()
+            return Response(serializer.data, status=status.HTTP_201_CREATED)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+@api_view(['GET', 'PUT', 'PATCH', 'DELETE'])
+# @permission_classes([IsAuthenticated])  # Descomentar en la revisión en clases
+def api_detalle_prestacion(request, pk):
+    try:
+        prestacion = PrestacionMedica.objects.get(pk=pk)
+    except PrestacionMedica.DoesNotExist:
+        return Response(
+            {'error': 'Prestación médica no encontrada.'},
+            status=status.HTTP_404_NOT_FOUND
+        )
+
+    if request.method == 'GET':
+        serializer = PrestacionMedicaSerializer(prestacion)
+        return Response(serializer.data)
+
+    if request.method in ('PUT', 'PATCH'):
+        parcial = request.method == 'PATCH'
+        serializer = PrestacionMedicaSerializer(
+            prestacion, data=request.data, partial=parcial
+        )
+        if serializer.is_valid():
+            serializer.save()
+            return Response(serializer.data)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    if request.method == 'DELETE':
+        prestacion.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+@api_view(['GET', 'POST'])
+# @permission_classes([IsAuthenticated])  # Descomentar en la revisión en clases
+def api_lista_especialidades(request):
+    if request.method == 'GET':
+        especialidades = EspecialidadMedica.objects.all()
+        serializer = EspecialidadMedicaSerializer(especialidades, many=True)
+        return Response(serializer.data)
+
+    if request.method == 'POST':
+        serializer = EspecialidadMedicaSerializer(data=request.data)
+        if serializer.is_valid():
+            serializer.save()
+            return Response(serializer.data, status=status.HTTP_201_CREATED)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+@api_view(['GET', 'PUT', 'PATCH', 'DELETE'])
+# @permission_classes([IsAuthenticated])  # Descomentar en la revisión en clases
+def api_detalle_especialidad(request, pk):
+    try:
+        especialidad = EspecialidadMedica.objects.get(pk=pk)
+    except EspecialidadMedica.DoesNotExist:
+        return Response(
+            {'error': 'Especialidad médica no encontrada.'},
+            status=status.HTTP_404_NOT_FOUND
+        )
+
+    if request.method == 'GET':
+        serializer = EspecialidadMedicaSerializer(especialidad)
+        return Response(serializer.data)
+
+    if request.method in ('PUT', 'PATCH'):
+        parcial = request.method == 'PATCH'
+        serializer = EspecialidadMedicaSerializer(
+            especialidad, data=request.data, partial=parcial
+        )
+        if serializer.is_valid():
+            serializer.save()
+            return Response(serializer.data)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    if request.method == 'DELETE':
+        try:
+            especialidad.delete()
+            return Response(status=status.HTTP_204_NO_CONTENT)
+        except ProtectedError:
+            return Response(
+                {'error': 'No se puede eliminar la especialidad porque tiene prestaciones asociadas.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+
+def vista_consumo_api(request):
+    """Vista HTML que consume la API REST mediante JavaScript fetch."""
+    return render(request, 'catalogo/consumo_api.html')

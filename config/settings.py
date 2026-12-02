@@ -1,4 +1,3 @@
-"""Configuración central del proyecto RedSalud Vital (Evaluación Sumativa N° 3)."""
 import os
 from pathlib import Path
 
@@ -25,6 +24,10 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
+
+    # Librerías API REST y JWT
+    'rest_framework',
+    'rest_framework_simplejwt',
 
     # Módulos del Proyecto
     'apps.core',
@@ -99,7 +102,7 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 
 # 4. Idioma y Zona Horaria
-LANGUAGE_CODE = 'es-cl'
+LANGUAGE_CODE = 'es-es'
 TIME_ZONE = 'America/Santiago'
 USE_I18N = True
 USE_TZ = True
@@ -126,4 +129,12 @@ SESSION_COOKIE_HTTPONLY = True
 MESSAGE_TAGS = {
     messages.DEBUG: 'secondary',
     messages.ERROR: 'danger',
+}
+
+# 8. Configuración Django REST Framework + JWT
+REST_FRAMEWORK = {
+    'DEFAULT_AUTHENTICATION_CLASSES': (
+        'rest_framework_simplejwt.authentication.JWTAuthentication',
+        'rest_framework.authentication.SessionAuthentication',
+    ),
 }
